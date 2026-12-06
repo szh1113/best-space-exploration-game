@@ -4,13 +4,18 @@
 import { MAP_H, MAP_W, RELIC_TOTAL, SHIP, STATION_NAME, VIEW_H, VIEW_W } from './config.js';
 import { makeStarfield } from './world.js';
 import {
+  beaconTarget,
   canDock,
   checkEnd,
+  collideBodies,
   logEntry,
   makeState,
   nearestBody,
   refuel,
+  showToast,
+  spawnBurst,
   surveyWorld,
+  updateEffects,
 } from './world.js';
 import { missionClock } from './random.js';
 import { attachInput, consumeClick, keyDown, makeInput } from './input.js';
@@ -39,6 +44,9 @@ const seed = Number(params.get('seed') || 7);
 const audio = makeAudio();
 const input = makeInput();
 let state = makeState();
+
+// Read-only hook for automated playtests; does not affect play.
+window.__qelvarn = { get state() { return state; } };
 const sky = makeStarfield(seed, 230);
 const game = { state, sky, nearBody: null };
 let frozen = false; // a ?shot= preset: render the staged moment, never advance
@@ -76,21 +84,23 @@ function togglePause() {
 
 function tryDock() {
   const near = canDock(state);
-  if (!near) return;
+  if (!near) return 'none';
   unlockAudio(audio);
   if (near.kind === 'station') {
     state.phase = 'docked';
     state.dockedAt = 'station';
+    spawnBurst(state, state.station.x, state.station.y - 10, '#9fb4ff');
     playDock(audio);
     checkEnd(state, missionClock(state.time));
     if (state.phase === 'won') playWin(audio);
-    return;
+    return 'dock';
   }
   const world = near.body;
-  if (world.surveyed) return;
+  if (world.surveyed) return 'surveyed';
   state.phase = 'surveying';
   state.survey = { world, done: 0, total: SHIP.surveySeconds };
   playSurvey(audio);
+  return 'survey';
 }
 
 function onKey(code) {
@@ -116,7 +126,12 @@ function onKey(code) {
   }
   if (code === 'KeyE') {
     if (state.phase === 'flying') {
-      tryDock();
+      const result = tryDock();
+      if (result === 'none') {
+        showToast(state, 'Fly closer to a world to survey it — or to Halvek Station to dock.');
+      } else if (result === 'surveyed') {
+        showToast(state, 'That world is already surveyed. Its shard is aboard.');
+      }
     } else if (state.phase === 'docked') {
       if (refuel(state, missionClock(state.time))) {
         playDock(audio);
@@ -144,12 +159,14 @@ function handleClick() {
   if (state.phase !== 'flying') return;
   if (click.x > MAP_W) return; // clicks on the console do nothing
   playClick(audio);
-  state.beacon = { x: click.x, y: click.y };
+  const target = beaconTarget(state, click.x, click.y);
+  state.beacon = { x: click.x, y: click.y, tx: target.x, ty: target.y };
 }
 
 function update(dt) {
   state.time += dt;
   state.clockText = missionClock(state.time);
+  updateEffects(state, dt);
   handleClick();
 
   if (state.phase === 'surveying' && state.survey) {
@@ -158,6 +175,7 @@ function update(dt) {
       const world = state.survey.world;
       state.survey = null;
       state.phase = 'flying';
+      spawnBurst(state, world.x, world.y, world.glow);
       surveyWorld(state, world, missionClock(state.time));
       playShard(audio);
     }
@@ -184,14 +202,31 @@ function update(dt) {
   const manual = turnLeft || turnRight || thrustKey || brakeKey;
   if (manual) state.beacon = null;
 
-  // Autopilot: steer toward the beacon and thrust when lined up.
+  // Autopilot: steer toward the beacon and thrust when lined up. As the
+  // ship closes in it brakes instead of thrusting, and on arrival it
+  // parks — zero velocity — so the dock prompt stays up and E works.
   let thrusting = false;
   if (state.beacon && !manual) {
-    const dx = state.beacon.x - ship.x;
-    const dy = state.beacon.y - ship.y;
+    // Steer to the beacon's parking point (tx, ty), not the clicked point.
+    const dx = state.beacon.tx - ship.x;
+    const dy = state.beacon.ty - ship.y;
     const dist = Math.hypot(dx, dy);
-    if (dist < 30) {
+    const speed = Math.hypot(ship.vx, ship.vy);
+    if (dist < 16) {
       state.beacon = null;
+      ship.vx = 0;
+      ship.vy = 0;
+    } else if (dist < 110) {
+      const want = Math.atan2(dy, dx);
+      let diff = want - ship.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const turn = Math.max(-SHIP.turn, Math.min(SHIP.turn, diff * 4));
+      ship.angle += turn * dt;
+      // Brake: cut speed so the ship settles at the beacon, not past it.
+      ship.vx *= Math.max(0, 1 - 2.4 * dt);
+      ship.vy *= Math.max(0, 1 - 2.4 * dt);
+      thrusting = Math.abs(diff) < 0.6 && state.fuel > 0 && speed < 60;
     } else {
       const want = Math.atan2(dy, dx);
       let diff = want - ship.angle;
@@ -234,6 +269,8 @@ function update(dt) {
   if (ship.x > MAP_W - 12) { ship.x = MAP_W - 12; ship.vx = -Math.abs(ship.vx) * 0.4; }
   if (ship.y < 12) { ship.y = 12; ship.vy = Math.abs(ship.vy) * 0.4; }
   if (ship.y > MAP_H - 12) { ship.y = MAP_H - 12; ship.vy = -Math.abs(ship.vy) * 0.4; }
+  // Worlds and the station are solid: the ship parks at their edge.
+  collideBodies(state);
 
   state.oxygen = Math.max(0, state.oxygen - SHIP.oxygenPerSec * dt);
   game.nearBody = nearestBody(state);

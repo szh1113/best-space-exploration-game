@@ -4,7 +4,7 @@
 // Nothing here is shown to the player in normal play.
 
 import { RELIC_TOTAL, SHIP, STATION_NAME } from './config.js';
-import { logEntry } from './world.js';
+import { beaconTarget, logEntry } from './world.js';
 
 function stageLog(state, entries) {
   for (const [time, text] of entries) logEntry(state, text, time);
@@ -34,7 +34,8 @@ export function applyShot(state, shot) {
     state.worlds[0].shardTaken = true;
     state.worlds[1].surveyed = true;
     state.worlds[1].shardTaken = true;
-    state.beacon = { x: 480, y: 110 };
+    const target = beaconTarget(state, 480, 110);
+    state.beacon = { x: 480, y: 110, tx: target.x, ty: target.y };
     stageLog(state, [
       ['T+04:12', 'Zelphine surveyed: +14 Qorite, Veyl shard recovered (2/6)'],
       ['T+02:47', 'Vornak surveyed: +18 Qorite, Veyl shard recovered (1/6)'],

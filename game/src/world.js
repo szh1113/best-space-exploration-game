@@ -8,12 +8,15 @@ export function makeStarfield(seed, count) {
   const rng = mulberry32(seed);
   const stars = [];
   for (let i = 0; i < count; i++) {
+    // Three depths: far dust, mid stars, and a few bright sparkle stars.
+    const layer = rng() < 0.12 ? 2 : rng() < 0.45 ? 1 : 0;
     stars.push({
       x: rng() * MAP_W,
       y: rng() * MAP_H,
-      r: range(rng, 0.5, 1.8),
+      r: layer === 2 ? range(rng, 1.6, 2.2) : layer === 1 ? range(rng, 1.0, 1.6) : range(rng, 0.5, 1.0),
       tw: range(rng, 0, Math.PI * 2),
       warm: rng() < 0.25,
+      layer,
     });
   }
   const nebulae = [];
@@ -29,11 +32,13 @@ export function makeStarfield(seed, count) {
 }
 
 export function makeWorlds() {
-  return WORLDS.map((w) => ({
+  return WORLDS.map((w, i) => ({
     ...w,
     surveyed: false,
     shardTaken: false,
-    pulse: Math.random() * Math.PI * 2,
+    // Deterministic pulse phase from the world's index, so the same
+    // world always pulses the same way (no Math.random in world setup).
+    pulse: (i * 1.7) % (Math.PI * 2),
   }));
 }
 
@@ -67,6 +72,9 @@ export function makeState() {
     dockedAt: null, // 'station' or a world name while docked
     endReason: '',
     muted: false,
+    particles: [], // {x, y, vx, vy, life, maxLife, color, size}
+    rings: [], // {x, y, r, life, maxLife, color}
+    toast: null, // {text, until} transient hint shown above the dock prompt
   };
 }
 
@@ -103,6 +111,96 @@ export function canDock(state) {
   const near = nearestBody(state);
   if (near && near.gap <= SHIP.dockRadius) return near;
   return null;
+}
+
+// Where the autopilot actually flies when the player clicks a point: if
+// the click lands on or near a body, the target is a parking point at the
+// body's edge (radius + 22), not the body's centre — the ship cannot
+// reach the centre through collision, so aiming at it would burn fuel
+// forever against the body's edge.
+export function beaconTarget(state, x, y) {
+  const bodies = [...state.worlds, state.station];
+  for (const b of bodies) {
+    const dx = x - b.x;
+    const dy = y - b.y;
+    const d = Math.hypot(dx, dy);
+    if (d < b.r + 70) {
+      let nx = dx / (d || 1);
+      let ny = dy / (d || 1);
+      if (d < 1) {
+        // Clicked dead centre: approach from the ship's side.
+        const sx = state.ship.x - b.x;
+        const sy = state.ship.y - b.y;
+        const sd = Math.hypot(sx, sy) || 1;
+        nx = sx / sd;
+        ny = sy / sd;
+      }
+      return { x: b.x + nx * (b.r + 22), y: b.y + ny * (b.r + 22) };
+    }
+  }
+  return { x, y };
+}
+export function collideBodies(state) {
+  const s = state.ship;
+  const bodies = [...state.worlds, state.station];
+  for (const b of bodies) {
+    const dx = s.x - b.x;
+    const dy = s.y - b.y;
+    const d = Math.hypot(dx, dy);
+    const min = b.r + SHIP.radius + 2;
+    if (d < min && d > 0.001) {
+      const nx = dx / d;
+      const ny = dy / d;
+      s.x = b.x + nx * min;
+      s.y = b.y + ny * min;
+      const inward = s.vx * nx + s.vy * ny;
+      if (inward < 0) {
+        s.vx -= inward * nx * 1.4;
+        s.vy -= inward * ny * 1.4;
+      }
+    }
+  }
+}
+
+// Visual-only feedback: a burst of sparks and an expanding ring. These
+// never affect rules or scoring, only how a survey feels.
+export function spawnBurst(state, x, y, color) {
+  for (let i = 0; i < 26; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 40 + Math.random() * 130;
+    state.particles.push({
+      x,
+      y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      life: 0.7 + Math.random() * 0.5,
+      maxLife: 1.2,
+      color: i % 3 === 0 ? '#ffffff' : color,
+      size: 1.5 + Math.random() * 2.5,
+    });
+  }
+  if (state.particles.length > 160) state.particles.splice(0, state.particles.length - 160);
+  state.rings.push({ x, y, r: 8, life: 0.8, maxLife: 0.8, color });
+}
+
+export function updateEffects(state, dt) {
+  for (const p of state.particles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= Math.max(0, 1 - 1.6 * dt);
+    p.vy *= Math.max(0, 1 - 1.6 * dt);
+    p.life -= dt;
+  }
+  state.particles = state.particles.filter((p) => p.life > 0);
+  for (const r of state.rings) {
+    r.r += 190 * dt;
+    r.life -= dt;
+  }
+  state.rings = state.rings.filter((r) => r.life > 0);
+}
+
+export function showToast(state, text) {
+  state.toast = { text, until: state.time + 2.4 };
 }
 
 export function surveyWorld(state, world, clockText) {

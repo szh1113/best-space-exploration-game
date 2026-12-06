@@ -6,6 +6,8 @@
 
 QELVARN is a complete original 2D space exploration game. Pilot the survey skiff Vexlyn across the Qelvarn Reach, survey six invented worlds, recover six Veyl shards, manage fuel and oxygen, and bring the survey home to Halvek Station — with a discovery log recording everything found.
 
+Every world is drawn with its own seeded surface — lava rivers on the ember world, cracks on the ice world, storm bands and a great eye on the storm world, wave arcs on the ocean world, dunes and craters on the dust world, dead arches on the ruin world — and the starfield has three depths of stars with sparkle. Clicking the map sets a nav beacon: the autopilot flies to a parking point at the body's edge and stops there, so surveying and docking always work from the prompt. A dotted nav line shows the route and the distance, the console tracks the nearest unsurveyed world, and shard pips fill in gold as the survey completes.
+
 ## Run it
 
 ```sh
