@@ -1,8 +1,9 @@
 // QELVARN — game loop and rules: flying, autopilot, docking, surveying,
 // winning and losing. The render module draws; this module decides.
 
-import { MAP_H, MAP_W, RELIC_TOTAL, SHIP, STATION_NAME, VIEW_H, VIEW_W } from './config.js';
+import { FLARE, MAP_H, MAP_W, RELIC_TOTAL, SHIP, STATION_NAME, VIEW_H, VIEW_W } from './config.js';
 import { makeStarfield } from './world.js';
+import { checkAsteroidHit, makeAsteroidFields } from './hazards.js';
 import {
   beaconTarget,
   canDock,
@@ -26,6 +27,7 @@ import {
   playLose,
   playShard,
   playSurvey,
+  playThud,
   playWin,
   setMuted,
   setThrustSound,
@@ -48,7 +50,8 @@ let state = makeState();
 // Read-only hook for automated playtests; does not affect play.
 window.__qelvarn = { get state() { return state; } };
 const sky = makeStarfield(seed, 230);
-const game = { state, sky, nearBody: null };
+const fields = makeAsteroidFields();
+const game = { state, sky, fields, nearBody: null };
 let frozen = false; // a ?shot= preset: render the staged moment, never advance
 let wasWon = false;
 let wasLost = false;
@@ -98,7 +101,7 @@ function tryDock() {
   const world = near.body;
   if (world.surveyed) return 'surveyed';
   state.phase = 'surveying';
-  state.survey = { world, done: 0, total: SHIP.surveySeconds };
+  state.survey = { world, done: 0, total: world.surveySeconds };
   playSurvey(audio);
   return 'survey';
 }
@@ -171,6 +174,9 @@ function update(dt) {
 
   if (state.phase === 'surveying' && state.survey) {
     state.survey.done += dt;
+    // Holding a survey burns fuel — long storm surveys cost real fuel.
+    const burn = SHIP.surveyBurn * (state.flare ? FLARE.fuelMult : 1);
+    state.fuel = Math.max(0, state.fuel - burn * dt);
     if (state.survey.done >= state.survey.total) {
       const world = state.survey.world;
       state.survey = null;
@@ -245,7 +251,9 @@ function update(dt) {
   if (thrusting && state.fuel > 0) {
     ship.vx += Math.cos(ship.angle) * SHIP.thrust * dt;
     ship.vy += Math.sin(ship.angle) * SHIP.thrust * dt;
-    state.fuel = Math.max(0, state.fuel - SHIP.fuelPerThrustSec * dt);
+    // The flare makes the engines run hot: thrust costs more fuel.
+    const thrustBurn = SHIP.fuelPerThrustSec * (state.flare ? FLARE.fuelMult : 1);
+    state.fuel = Math.max(0, state.fuel - thrustBurn * dt);
   }
   if (brakeKey) {
     ship.vx *= Math.max(0, 1 - 2.2 * dt);
@@ -272,7 +280,17 @@ function update(dt) {
   // Worlds and the station are solid: the ship parks at their edge.
   collideBodies(state);
 
-  state.oxygen = Math.max(0, state.oxygen - SHIP.oxygenPerSec * dt);
+  // The rock belts: a careless autopilot line clips hulls and fuel.
+  const hit = checkAsteroidHit(state, fields, missionClock(state.time));
+  if (hit) {
+    playThud(audio);
+    showToast(state, `Asteroid strike in the ${hit.field} — hull holds, −${SHIP.hitFuelCost} fuel.`);
+    logEntry(state, `Rock strike in the ${hit.field} (−${SHIP.hitFuelCost} fuel).`, missionClock(state.time));
+  }
+
+  // The flare quickens every drain: oxygen worst of all.
+  const flareOxy = state.flare ? FLARE.oxygenMult : 1;
+  state.oxygen = Math.max(0, state.oxygen - SHIP.oxygenPerSec * flareOxy * dt);
   game.nearBody = nearestBody(state);
   const near = game.nearBody;
   game.nearBody = near && near.gap <= SHIP.dockRadius ? near : null;

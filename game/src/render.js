@@ -25,6 +25,7 @@ import {
   VIEW_W,
 } from './config.js';
 import { mulberry32 } from './random.js';
+import { rockPosition } from './hazards.js';
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -72,7 +73,7 @@ function clipDisc(ctx, x, y, r) {
   ctx.clip();
 }
 
-export function drawSpace(ctx, sky, time) {
+export function drawSpace(ctx, sky, time, ship) {
   const g = ctx.createLinearGradient(0, 0, MAP_W * 0.3, MAP_H);
   g.addColorStop(0, PALETTE.space1);
   g.addColorStop(0.55, '#070b1a');
@@ -80,25 +81,39 @@ export function drawSpace(ctx, sky, time) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, MAP_W, MAP_H);
 
+  // Nebulae drift almost imperceptibly with the mission clock, so the
+  // sky is never a frozen backdrop. The drift is a pure function of
+  // time, so every load shows the same sky at the same moment.
   const nebColors = [PALETTE.nebulaA, PALETTE.nebulaB, PALETTE.nebulaC];
-  for (const n of sky.nebulae) {
-    const rg = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, n.r);
+  for (let i = 0; i < sky.nebulae.length; i++) {
+    const n = sky.nebulae[i];
+    const nx = n.x + 10 * Math.sin(time * 0.008 + i * 2.1);
+    const ny = n.y + 8 * Math.cos(time * 0.006 + i * 1.7);
+    const rg = ctx.createRadialGradient(nx, ny, 0, nx, ny, n.r);
     rg.addColorStop(0, nebColors[n.hue] + '66');
     rg.addColorStop(1, nebColors[n.hue] + '00');
     ctx.fillStyle = rg;
     ctx.beginPath();
-    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+    ctx.arc(nx, ny, n.r, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Three depths of stars: far dust, mid stars, and a few bright ones
   // with a sparkle cross so the sky has depth instead of flat dots.
+  // Each layer parallaxes against the ship's position — the far dust
+  // barely moves, the bright stars slide — so flying feels like moving
+  // through space instead of over a picture of it.
+  const parallax = [0.015, 0.035, 0.07];
+  const ox = ship ? ship.x - MAP_W / 2 : 0;
+  const oy = ship ? ship.y - MAP_H / 2 : 0;
   for (const s of sky.stars) {
+    const px = (((s.x - ox * parallax[s.layer]) % MAP_W) + MAP_W) % MAP_W;
+    const py = (((s.y - oy * parallax[s.layer]) % MAP_H) + MAP_H) % MAP_H;
     const a = 0.3 + 0.6 * (0.5 + 0.5 * Math.sin(time * 1.4 + s.tw));
     ctx.globalAlpha = a * (s.layer === 2 ? 1 : s.layer === 1 ? 0.75 : 0.5);
     ctx.fillStyle = s.warm ? '#ffe9c4' : '#cfe0ff';
     ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.arc(px, py, s.r, 0, Math.PI * 2);
     ctx.fill();
     if (s.layer === 2) {
       const sp = s.r * 4;
@@ -106,14 +121,86 @@ export function drawSpace(ctx, sky, time) {
       ctx.strokeStyle = s.warm ? '#ffe9c4' : '#cfe0ff';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(s.x - sp, s.y);
-      ctx.lineTo(s.x + sp, s.y);
-      ctx.moveTo(s.x, s.y - sp);
-      ctx.lineTo(s.x, s.y + sp);
+      ctx.moveTo(px - sp, py);
+      ctx.lineTo(px + sp, py);
+      ctx.moveTo(px, py - sp);
+      ctx.lineTo(px, py + sp);
       ctx.stroke();
     }
   }
   ctx.globalAlpha = 1;
+}
+
+// The asteroid fields: jagged rocks drifting on fixed orbits, each field
+// ringed faintly and named so the player reads the danger before flying
+// into it.
+function drawAsteroids(ctx, fields, time, flare) {
+  for (const field of fields) {
+    ctx.strokeStyle = 'rgba(200,180,140,0.14)';
+    ctx.setLineDash([3, 9]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(field.x, field.y, field.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(200,180,140,0.4)';
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(field.name.toUpperCase(), field.x, field.y - field.r - 6);
+    for (const rock of field.rocks) {
+      const p = rockPosition(field, rock, time, flare);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = '#6b6258';
+      ctx.strokeStyle = '#9a8d7a';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i < rock.verts.length; i++) {
+        const a = (i / rock.verts.length) * Math.PI * 2;
+        const rr = rock.size * rock.verts[i];
+        if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(220,205,180,0.25)';
+      ctx.beginPath();
+      ctx.arc(-rock.size * 0.25, -rock.size * 0.3, rock.size * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+// A hot red-orange edge glow while the solar flare is on, so the danger
+// reads at a glance even before the player looks at the meters.
+function drawFlare(ctx, state) {
+  if (!state.flare) return;
+  const g = ctx.createRadialGradient(
+    MAP_W / 2, MAP_H / 2, MAP_H * 0.42,
+    MAP_W / 2, MAP_H / 2, MAP_H * 0.78,
+  );
+  g.addColorStop(0, 'rgba(255,80,40,0)');
+  g.addColorStop(1, 'rgba(255,80,40,0.22)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, MAP_W, MAP_H);
+  if (state.phase === 'flying' || state.phase === 'surveying' || state.phase === 'docked') {
+    ctx.fillStyle = 'rgba(5,8,18,0.85)';
+    roundRect(ctx, MAP_W / 2 - 190, 8, 380, 26, 7);
+    ctx.fill();
+    ctx.strokeStyle = '#ff6b4a';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, MAP_W / 2 - 190, 8, 380, 26, 7);
+    ctx.stroke();
+    ctx.fillStyle = '#ff8a6b';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('SOLAR FLARE — oxygen draining fast', MAP_W / 2, 22);
+  }
 }
 
 function drawCraters(ctx, rng, x, y, r, count, dark, rim) {
@@ -480,7 +567,7 @@ function drawDockPrompt(ctx, state, near) {
       ? `Press E — dock at ${STATION_NAME}`
       : near.body.surveyed
         ? `${near.body.name} already surveyed`
-        : `Press E — survey ${near.body.name}`;
+        : `Press E — survey ${near.body.name} · ${near.body.surveySeconds}s · ${near.body.trait}`;
   ctx.font = '600 14px system-ui, sans-serif';
   const w = ctx.measureText(label).width + 90;
   ctx.fillStyle = 'rgba(5,8,18,0.82)';
@@ -589,21 +676,31 @@ function drawPanel(ctx, state) {
   const oxyColor = state.oxygen > 30 ? '#7fc4e8' : state.oxygen > 12 ? PALETTE.warn : PALETTE.bad;
   bar(ctx, PANEL_X + 18, y, PANEL_W - 36, 10, state.oxygen / 100, oxyColor, 'OXYGEN', `${Math.ceil(state.oxygen)}%`);
 
-  // Next target: the nearest world that still holds a shard.
-  // (bar() leaves textAlign 'right'; reset it here.)
+  // Next target: the nearest world that still holds a shard, plus the
+  // current mission step — the game teaches itself as it goes, so a
+  // first-time pilot never needs a manual.
   y += 42;
   ctx.textAlign = 'left';
   const next = nearestUnsurveyed(state);
+  const step = state.flare
+    ? 'STEP 3 — Solar flare! Finish the survey and get home.'
+    : state.shards === 0 && !state.beacon
+      ? 'STEP 1 — Click a world to set a nav beacon.'
+      : state.shards === 0
+        ? 'STEP 1 — Fly in, then press E at the prompt.'
+        : 'STEP 2 — Survey the rest. Mind fuel and oxygen.';
   ctx.fillStyle = PALETTE.dim;
   ctx.font = '12px system-ui, sans-serif';
   if (next) {
     ctx.fillStyle = PALETTE.accent;
     ctx.fillText(`NEXT  ${next.world.name} · ${next.world.kind}`, PANEL_X + 18, y);
     ctx.fillStyle = PALETTE.dim;
-    ctx.fillText(`${next.dist} px away — click it to set a nav beacon`, PANEL_X + 18, y + 16);
+    ctx.fillText(step, PANEL_X + 18, y + 16);
   } else {
     ctx.fillStyle = PALETTE.good;
     ctx.fillText('All shards recovered — return to Halvek Station.', PANEL_X + 18, y);
+    ctx.fillStyle = PALETTE.dim;
+    ctx.fillText('STEP 3 — Dock at the station to finish.', PANEL_X + 18, y + 16);
   }
 
   y += 48;
@@ -782,7 +879,7 @@ export function drawTitle(ctx, state) {
   ctx.fillStyle = PALETTE.dim;
   ctx.font = '13px system-ui, sans-serif';
   ctx.fillText('W A S D / arrows to fly  ·  click the map to set a nav beacon  ·  E to survey', 66, 516);
-  ctx.fillText('Fuel and oxygen drain as you fly — refuel at the station for 5 Qorite.', 66, 540);
+  ctx.fillText('Rock belts guard the far worlds — and the star flares after the fourth shard.', 66, 540);
   ctx.restore();
 }
 
@@ -827,18 +924,20 @@ export function drawSurveyProgress(ctx, state) {
   ctx.font = '600 13px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`Surveying ${world.name} — ${world.kind}`, MAP_W / 2, y + 15);
+  ctx.fillText(`Surveying ${world.name} — ${world.trait} · ${world.surveySeconds}s`, MAP_W / 2, y + 15);
   bar(ctx, x + 16, y + 30, w - 32, 8, done / total, PALETTE.accent, '', '');
 }
 
 export function drawFrame(ctx, game) {
-  const { state, sky } = game;
-  drawSpace(ctx, sky, state.time);
+  const { state, sky, fields } = game;
+  drawSpace(ctx, sky, state.time, state.ship);
+  if (fields) drawAsteroids(ctx, fields, state.time, state.flare);
   for (const world of state.worlds) drawWorld(ctx, world, state.time);
   drawStation(ctx, state.station, state.time);
   if (state.beacon) drawBeacon(ctx, state.beacon, state.ship, state.time);
   drawParticles(ctx, state);
   drawShip(ctx, state.ship, state.time);
+  drawFlare(ctx, state);
 
   if (state.phase === 'flying') {
     const near = game.nearBody;

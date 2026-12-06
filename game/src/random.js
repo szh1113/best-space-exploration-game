@@ -1,6 +1,7 @@
-// Seeded randomness for QELVARN: the starfield and nebula blobs are drawn
-// from one fixed seed, so every load (and every screenshot) shows the
-// same sky. Gameplay randomness (drift, survey yields) uses Math.random.
+// Seeded randomness for QELVARN: the starfield, nebula blobs, planet
+// detail and every effect burst are drawn from fixed seeds, so every
+// load (and every screenshot) shows the same sky and the same bursts.
+// There is no Math.random anywhere in the game.
 
 export function mulberry32(seed) {
   let a = seed >>> 0;

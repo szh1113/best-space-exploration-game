@@ -3,7 +3,7 @@
 // game's own code: start, mid-flight, surveying, and the win screen.
 // Nothing here is shown to the player in normal play.
 
-import { RELIC_TOTAL, SHIP, STATION_NAME } from './config.js';
+import { RELIC_TOTAL, STATION_NAME } from './config.js';
 import { beaconTarget, logEntry } from './world.js';
 
 function stageLog(state, entries) {
@@ -61,7 +61,7 @@ export function applyShot(state, shot) {
     state.worlds[1].shardTaken = true;
     state.worlds[2].surveyed = true;
     state.worlds[2].shardTaken = true;
-    state.survey = { world: state.worlds[3], done: 0.96, total: SHIP.surveySeconds };
+    state.survey = { world: state.worlds[3], done: 0.96, total: state.worlds[3].surveySeconds };
     stageLog(state, [
       ['T+05:18', 'Kryllix surveyed: +22 Qorite, Veyl shard recovered (3/6)'],
       ['T+04:12', 'Zelphine surveyed: +14 Qorite, Veyl shard recovered (2/6)'],

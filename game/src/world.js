@@ -1,7 +1,7 @@
 // The world of QELVARN: the starfield, the six worlds, the station and
 // the ship's state. Pure data and rules — no drawing here.
 
-import { MAP_W, MAP_H, RELIC_TOTAL, SHIP, START, STATION, WORLDS } from './config.js';
+import { MAP_W, MAP_H, FLARE, RELIC_TOTAL, SHIP, START, STATION, WORLDS } from './config.js';
 import { mulberry32, range } from './random.js';
 
 export function makeStarfield(seed, count) {
@@ -75,6 +75,10 @@ export function makeState() {
     particles: [], // {x, y, vx, vy, life, maxLife, color, size}
     rings: [], // {x, y, r, life, maxLife, color}
     toast: null, // {text, until} transient hint shown above the dock prompt
+    flare: false, // the solar flare: set when the fourth shard is aboard
+    hits: 0, // asteroid strikes taken this run
+    hurtUntil: 0, // mission time until which rock hits cannot hurt again
+    burstSeed: 0, // counter seeding every burst, so effects stay deterministic
   };
 }
 
@@ -163,20 +167,24 @@ export function collideBodies(state) {
 }
 
 // Visual-only feedback: a burst of sparks and an expanding ring. These
-// never affect rules or scoring, only how a survey feels.
+// never affect rules or scoring, only how a survey feels. The burst is
+// seeded from a counter on the state, so the same survey always bursts
+// the same way — no Math.random anywhere in the game.
 export function spawnBurst(state, x, y, color) {
+  state.burstSeed = (state.burstSeed || 0) + 1;
+  const rng = mulberry32(0x9e3779b9 ^ Math.imul(state.burstSeed, 2654435761));
   for (let i = 0; i < 26; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const sp = 40 + Math.random() * 130;
+    const a = rng() * Math.PI * 2;
+    const sp = 40 + rng() * 130;
     state.particles.push({
       x,
       y,
       vx: Math.cos(a) * sp,
       vy: Math.sin(a) * sp,
-      life: 0.7 + Math.random() * 0.5,
+      life: 0.7 + rng() * 0.5,
       maxLife: 1.2,
       color: i % 3 === 0 ? '#ffffff' : color,
-      size: 1.5 + Math.random() * 2.5,
+      size: 1.5 + rng() * 2.5,
     });
   }
   if (state.particles.length > 160) state.particles.splice(0, state.particles.length - 160);
@@ -206,13 +214,27 @@ export function showToast(state, text) {
 export function surveyWorld(state, world, clockText) {
   world.surveyed = true;
   world.shardTaken = true;
-  state.qorite += world.qorite;
+  let gained = world.qorite;
+  // Ondrell's deep signal: a bonus cache rides home with the shard.
+  if (world.trait === 'deep cache') gained += 4;
+  state.qorite += gained;
   state.shards += 1;
   logEntry(
     state,
-    `${world.name} surveyed: +${world.qorite} ${'Qorite'}, ${'Veyl shard'} recovered (${state.shards}/${RELIC_TOTAL})`,
+    `${world.name} surveyed: +${gained} ${'Qorite'}, ${'Veyl shard'} recovered (${state.shards}/${RELIC_TOTAL})`,
     clockText,
   );
+  // The fourth shard wakes the Reach's star: the solar flare begins,
+  // and the run home plays under pressure.
+  if (state.shards >= FLARE.shardsToTrigger && !state.flare) {
+    state.flare = true;
+    logEntry(
+      state,
+      'SOLAR FLARE — the Reach’s star is flaring. Oxygen burns faster; the rocks drift quicker.',
+      clockText,
+    );
+    showToast(state, 'Solar flare! Oxygen burns faster — finish the survey and get home.');
+  }
 }
 
 export function refuel(state, clockText) {

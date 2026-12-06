@@ -71,6 +71,10 @@ export function playLose(audio) {
   blip(audio, 220, 0.5, 'sawtooth', 110);
 }
 
+export function playThud(audio) {
+  blip(audio, 140, 0.22, 'sawtooth', 60);
+}
+
 export function playClick(audio) {
   blip(audio, 880, 0.05, 'square');
 }

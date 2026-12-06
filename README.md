@@ -8,6 +8,8 @@ QELVARN is a complete original 2D space exploration game. Pilot the survey skiff
 
 Every world is drawn with its own seeded surface — lava rivers on the ember world, cracks on the ice world, storm bands and a great eye on the storm world, wave arcs on the ocean world, dunes and craters on the dust world, dead arches on the ruin world — and the starfield has three depths of stars with sparkle. Clicking the map sets a nav beacon: the autopilot flies to a parking point at the body's edge and stops there, so surveying and docking always work from the prompt. A dotted nav line shows the route and the distance, the console tracks the nearest unsurveyed world, and shard pips fill in gold as the survey completes.
 
+Depth, not just looks: three drifting asteroid fields — the Shatter Belt, the Vornak Drift, the Pellux Wake — sit on the straight lines to the far worlds, and the autopilot flies straight through them, so every route is a choice between the fast line and the safe one. No two worlds survey alike: the ember world's survey is quick, the storm world's takes 3.2 seconds under interference, the ocean world hides a bonus cache, and the ruin world pays best but sits behind the Shatter Belt. Holding a survey burns fuel, so long surveys cost real fuel. And once the fourth shard is aboard, the Reach's star flares — oxygen burns nearly twice as fast, the rocks drift quicker, and the run home plays under pressure. The sky itself lives: nebulae drift and the starfield parallaxes as you fly. A mission-step line in the console teaches the game as it goes, so a first-time pilot never needs a manual. Everything is deterministic — seeded fields, seeded bursts, seeded worlds — so every load plays the same game.
+
 ## Run it
 
 ```sh
@@ -22,7 +24,7 @@ Then open http://localhost:8080 in a desktop browser. No network, no downloads, 
 
 ## Layout
 
-- `game/` — the game itself: `index.html` plus `src/` modules (config, world, render, input, audio, shots), plain Canvas 2D + WebAudio, no libraries, no network requests
+- `game/` — the game itself: `index.html` plus `src/` modules (config, world, hazards, render, input, audio, shots), plain Canvas 2D + WebAudio, no libraries, no network requests
 - `main.ts` — the entry program (Node 22): hands `game/` and `screenshots/` in as `/output/dossier.json`
 - `screenshots/` — four real renders of the game: title, mid-flight, surveying, and the completed survey
 - `vendor/makefun-game.ts` — the kit's dossier library, unchanged
