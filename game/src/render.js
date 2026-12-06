@@ -379,9 +379,18 @@ function drawWorld(ctx, world, time, opts) {
   ctx.globalAlpha = 1;
 
   if (!world.surveyed && !noLabels) {
+    // The gold dashed ring marks a world that still holds a shard —
+    // drawn with a soft outer glow first so it reads brighter.
+    ctx.globalAlpha = 0.25;
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(world.x, world.y, world.r + 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = '#ffd166';
     ctx.setLineDash([4, 5]);
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(world.x, world.y, world.r + 12, 0, Math.PI * 2);
     ctx.stroke();
@@ -403,6 +412,11 @@ function drawWorld(ctx, world, time, opts) {
     ctx.fillStyle = PALETTE.dim;
     ctx.font = '11px system-ui, sans-serif';
     ctx.fillText(world.kind, world.x, world.y + world.r + 24);
+    // The world's survey trait, one line under the kind: the depth of
+    // each world reads at a glance, before the player ever clicks it.
+    ctx.fillStyle = '#9aa5cf';
+    ctx.font = 'italic 11px system-ui, sans-serif';
+    ctx.fillText(world.traitText, world.x, world.y + world.r + 39);
   }
 }
 
@@ -459,16 +473,17 @@ function drawStation(ctx, station, time) {
 
 function drawShip(ctx, ship, time) {
   // Exhaust trail: a fading train of sparks behind the ship while
-  // thrusting, so speed reads at a glance.
+  // thrusting, so speed reads at a glance. Seven sparks, longer and
+  // brighter than before — the trail should read in a still frame.
   if (ship.thrusting) {
     const bx = ship.x - Math.cos(ship.angle) * 14;
     const by = ship.y - Math.sin(ship.angle) * 14;
-    for (let i = 0; i < 5; i++) {
-      const t = (time * 7 + i * 0.2) % 1;
-      ctx.globalAlpha = (1 - t) * 0.55;
+    for (let i = 0; i < 7; i++) {
+      const t = (time * 7 + i * 0.14) % 1;
+      ctx.globalAlpha = (1 - t) * 0.7;
       ctx.fillStyle = i === 0 ? '#ffd166' : '#ff8a3c';
       ctx.beginPath();
-      ctx.arc(bx - Math.cos(ship.angle) * t * 40, by - Math.sin(ship.angle) * t * 40, 4 - t * 2.2, 0, Math.PI * 2);
+      ctx.arc(bx - Math.cos(ship.angle) * t * 56, by - Math.sin(ship.angle) * t * 56, 4.5 - t * 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -920,6 +935,15 @@ export function drawTitle(ctx, state) {
     ctx.ellipse(880, 360, rr, rr * 0.32, -0.35, 0, Math.PI * 2);
     ctx.stroke();
   }
+  // A slow halo arc creeps around the outermost ring — the title
+  // screen is alive, but it is a pure function of the mission clock,
+  // so the cover is identical on every load at the same moment.
+  const haloA = (state.time * 0.05) % (Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,209,102,0.4)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(880, 360, 292, 292 * 0.32, -0.35, haloA, haloA + 1.5);
+  ctx.stroke();
   // The big world: Kryllix, drawn large with its storm detail, no labels.
   const big = { name: 'Kryllix', kind: 'storm world', x: 880, y: 360, r: 165, color: '#9a7fe0', glow: '#cdb4ff', pulse: 0 };
   drawWorld(ctx, big, state.time, { noLabels: true });
@@ -954,6 +978,12 @@ export function drawTitle(ctx, state) {
   ctx.fillStyle = '#ffd166';
   ctx.fillText(label, 88, 458);
 
+  // One line of mission brief under the launch pill, so the opening
+  // already points the pilot somewhere.
+  ctx.fillStyle = PALETTE.accent;
+  ctx.font = '600 15px system-ui, sans-serif';
+  ctx.fillText('First stop: Vornak — the ember world, closest to Halvek.', 66, 500);
+
   ctx.fillStyle = PALETTE.dim;
   ctx.font = '13px system-ui, sans-serif';
   ctx.fillText('W A S D / arrows to fly  ·  click the map to set a nav beacon  ·  E to survey', 66, 516);
@@ -971,6 +1001,7 @@ export function drawEnd(ctx, state) {
       state.endReason,
       '',
       `${RESOURCE_NAME} banked: ${Math.floor(state.qorite)} units · ${RELIC_NAME}s: ${state.shards}/${RELIC_TOTAL}`,
+      `Worlds charted: ${state.worlds.map((w) => w.name).join(' · ')}`,
       '',
       'Press R to survey the Reach again.',
     ], PALETTE.good);
@@ -1006,6 +1037,27 @@ export function drawSurveyProgress(ctx, state) {
   bar(ctx, x + 16, y + 30, w - 32, 8, done / total, PALETTE.accent, '', '');
 }
 
+// While a survey runs, a dashed ring in the world's own glow colour
+// closes in on it as the survey completes — the scan feels like an
+// action, not a waiting bar. Pure function of survey progress and the
+// mission clock, so it is the same on every run.
+function drawScanRing(ctx, state) {
+  const s = state.survey;
+  if (!s) return;
+  const w = s.world;
+  const frac = Math.max(0, Math.min(1, s.done / s.total));
+  const r = w.r + 30 - 24 * frac;
+  ctx.globalAlpha = 0.55 + 0.25 * Math.sin(state.time * 4);
+  ctx.strokeStyle = w.glow;
+  ctx.lineWidth = 2.5;
+  ctx.setLineDash([10, 8]);
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+
 export function drawFrame(ctx, game) {
   const { state, sky, fields } = game;
   drawSpace(ctx, sky, state.time, state.ship);
@@ -1022,7 +1074,10 @@ export function drawFrame(ctx, game) {
     const near = game.nearBody;
     if (near) drawDockPrompt(ctx, state, near);
   }
-  if (state.phase === 'surveying') drawSurveyProgress(ctx, state);
+  if (state.phase === 'surveying') {
+    drawSurveyProgress(ctx, state);
+    drawScanRing(ctx, state);
+  }
   drawToast(ctx, state);
 
   drawPanel(ctx, state);
