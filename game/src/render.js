@@ -143,11 +143,6 @@ function drawAsteroids(ctx, fields, time, flare) {
     ctx.arc(field.x, field.y, field.r, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = 'rgba(200,180,140,0.4)';
-    ctx.font = '600 10px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(field.name.toUpperCase(), field.x, field.y - field.r - 6);
     for (const rock of field.rocks) {
       const p = rockPosition(field, rock, time, flare);
       ctx.save();
@@ -172,6 +167,20 @@ function drawAsteroids(ctx, fields, time, flare) {
       ctx.fill();
       ctx.restore();
     }
+    // The field name, drawn last on its own dark pill so drifting rocks
+    // can never cover it.
+    ctx.font = '600 10px system-ui, sans-serif';
+    const label = field.name.toUpperCase();
+    const lw = ctx.measureText(label).width + 14;
+    const lx = field.x - lw / 2;
+    const ly = field.y - field.r - 18;
+    ctx.fillStyle = 'rgba(5,8,18,0.65)';
+    roundRect(ctx, lx, ly, lw, 15, 4);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(200,180,140,0.75)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, field.x, ly + 8);
   }
 }
 
@@ -360,6 +369,13 @@ function drawWorld(ctx, world, time, opts) {
   ctx.beginPath();
   ctx.arc(world.x, world.y, world.r * pulse, Math.PI * 0.7, Math.PI * 1.5);
   ctx.stroke();
+  // and a faint full-circle atmosphere, so the world glows against the
+  // dark even on its night side.
+  ctx.globalAlpha = 0.28;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(world.x, world.y, world.r * pulse + 1.5, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.globalAlpha = 1;
 
   if (!world.surveyed && !noLabels) {
@@ -442,16 +458,17 @@ function drawStation(ctx, station, time) {
 }
 
 function drawShip(ctx, ship, time) {
-  // Exhaust trail: fading dots behind the ship while thrusting.
+  // Exhaust trail: a fading train of sparks behind the ship while
+  // thrusting, so speed reads at a glance.
   if (ship.thrusting) {
     const bx = ship.x - Math.cos(ship.angle) * 14;
     const by = ship.y - Math.sin(ship.angle) * 14;
-    for (let i = 0; i < 3; i++) {
-      const t = (time * 7 + i * 0.33) % 1;
-      ctx.globalAlpha = (1 - t) * 0.5;
+    for (let i = 0; i < 5; i++) {
+      const t = (time * 7 + i * 0.2) % 1;
+      ctx.globalAlpha = (1 - t) * 0.55;
       ctx.fillStyle = i === 0 ? '#ffd166' : '#ff8a3c';
       ctx.beginPath();
-      ctx.arc(bx - Math.cos(ship.angle) * t * 26, by - Math.sin(ship.angle) * t * 26, 3.5 - t * 2, 0, Math.PI * 2);
+      ctx.arc(bx - Math.cos(ship.angle) * t * 40, by - Math.sin(ship.angle) * t * 40, 4 - t * 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -533,12 +550,73 @@ function drawBeacon(ctx, beacon, ship, time) {
   ctx.moveTo(bx, by + 6);
   ctx.lineTo(bx, by + 14);
   ctx.stroke();
+  // The distance rides the middle of the nav line on its own dark pill,
+  // never at the beacon point: at the beacon it used to sit on top of
+  // the target world's name label.
   const dist = Math.round(Math.hypot(bx - ship.x, by - ship.y));
-  ctx.fillStyle = '#ffd166';
-  ctx.font = '600 11px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(`${dist} px`, bx, by - r - 6);
+  if (dist > 70) {
+    const mx = (ship.x + bx) / 2;
+    const my = (ship.y + by) / 2;
+    const label = `${dist} px`;
+    ctx.font = '600 11px system-ui, sans-serif';
+    const w = ctx.measureText(label).width + 16;
+    ctx.fillStyle = 'rgba(5,8,18,0.85)';
+    roundRect(ctx, mx - w / 2, my - 9, w, 18, 5);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,209,102,0.6)';
+    ctx.lineWidth = 1;
+    roundRect(ctx, mx - w / 2, my - 9, w, 18, 5);
+    ctx.stroke();
+    ctx.fillStyle = '#ffd166';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, mx, my + 0.5);
+  }
+}
+
+// A comet crosses the Reach on a fixed orbit: once every two minutes it
+// streaks across the sky for fifteen seconds, then it is gone. Its place
+// at any moment is a pure function of the mission clock, so it is the
+// same on every run — and it is in the 2-play screenshot (T+04:12) on
+// purpose. Visual only: it never touches fuel, oxygen or the score.
+export const COMET = { cycle: 120, start: 8, dur: 15, x0: -60, y0: 560, x1: 1020, y1: 60 };
+export function cometAt(time) {
+  const phase = ((time % COMET.cycle) + COMET.cycle) % COMET.cycle;
+  if (phase < COMET.start || phase >= COMET.start + COMET.dur) return null;
+  const p = (phase - COMET.start) / COMET.dur;
+  return { x: COMET.x0 + (COMET.x1 - COMET.x0) * p, y: COMET.y0 + (COMET.y1 - COMET.y0) * p, p };
+}
+
+function drawComet(ctx, state) {
+  const c = cometAt(state.time);
+  if (!c) return;
+  const dx = (COMET.x1 - COMET.x0) / Math.hypot(COMET.x1 - COMET.x0, COMET.y1 - COMET.y0);
+  const dy = (COMET.y1 - COMET.y0) / Math.hypot(COMET.x1 - COMET.x0, COMET.y1 - COMET.y0);
+  // The tail: a fading train of sparks trailing behind the head.
+  for (let i = 1; i <= 16; i++) {
+    const t = i / 16;
+    const tx = c.x - dx * t * 150;
+    const ty = c.y - dy * t * 150;
+    ctx.globalAlpha = (1 - t) * 0.55;
+    ctx.fillStyle = i % 3 === 0 ? '#cfe0ff' : '#ffd166';
+    ctx.beginPath();
+    ctx.arc(tx, ty, 2.6 - t * 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // The head: a bright core with a soft glow.
+  const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, 16);
+  g.addColorStop(0, 'rgba(255,240,200,0.95)');
+  g.addColorStop(0.35, 'rgba(255,209,102,0.5)');
+  g.addColorStop(1, 'rgba(255,209,102,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, 16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff6d8';
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, 2.6, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawParticles(ctx, state) {
@@ -931,6 +1009,7 @@ export function drawSurveyProgress(ctx, state) {
 export function drawFrame(ctx, game) {
   const { state, sky, fields } = game;
   drawSpace(ctx, sky, state.time, state.ship);
+  drawComet(ctx, state);
   if (fields) drawAsteroids(ctx, fields, state.time, state.flare);
   for (const world of state.worlds) drawWorld(ctx, world, state.time);
   drawStation(ctx, state.station, state.time);

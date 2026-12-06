@@ -79,6 +79,7 @@ export function makeState() {
     hits: 0, // asteroid strikes taken this run
     hurtUntil: 0, // mission time until which rock hits cannot hurt again
     burstSeed: 0, // counter seeding every burst, so effects stay deterministic
+    cometSeen: false, // the comet's first crossing of this run, logged once
   };
 }
 

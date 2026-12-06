@@ -20,7 +20,7 @@ import {
 } from './world.js';
 import { missionClock } from './random.js';
 import { attachInput, consumeClick, keyDown, makeInput } from './input.js';
-import { drawFrame } from './render.js';
+import { drawFrame, cometAt } from './render.js';
 import {
   playClick,
   playDock,
@@ -60,6 +60,10 @@ function launch() {
   state.phase = 'flying';
   state.dockedAt = null;
   logEntry(state, `Launched from ${STATION_NAME} into the Reach.`, missionClock(state.time));
+  // The launch moment should feel like a departure, not a menu click:
+  // a burst at the station and one clear first instruction.
+  spawnBurst(state, state.station.x, state.station.y - 10, '#9fb4ff');
+  showToast(state, 'Click a world to set a nav beacon — Vornak is closest.');
   playClick(audio);
 }
 
@@ -172,6 +176,12 @@ function update(dt) {
   updateEffects(state, dt);
   handleClick();
 
+  // The comet's first crossing of a run gets one log line — a small
+  // moment of wonder, and a reason to look up from the meters.
+  if (!state.cometSeen && state.phase !== 'title' && cometAt(state.time)) {
+    state.cometSeen = true;
+    logEntry(state, 'A comet streaks across the Reach — a rare sight in the dark.', missionClock(state.time));
+  }
   if (state.phase === 'surveying' && state.survey) {
     state.survey.done += dt;
     // Holding a survey burns fuel — long storm surveys cost real fuel.
